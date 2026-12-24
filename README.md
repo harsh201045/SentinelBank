@@ -93,6 +93,18 @@ npm install                 # only the first time
 npm run dev
 ```
 
+**On Windows, one script does steps 2 to 5** and opens the portal. It also builds what is missing and updates Keycloak if needed:
+
+```powershell
+.\start.cmd                     # or double-click it
+.\start.cmd -Monitoring         # also Grafana, Prometheus and Zipkin
+.\start.cmd -Skip ai-service    # leaves services out, to save memory
+.\start.cmd -Build              # after changing Java code (run stop.cmd first)
+.\stop.cmd                      # stops everything, keeps all data
+```
+
+The services then run in the background. Their output is in the `logs` folder.
+
 **Upgrading from an earlier phase?** Add the new values from `.env.example` to your `.env`, run `docker compose up -d`,
 and then once `bash infra/keycloak/upgrade-realm.sh`. It adds the new role and the two service accounts to your existing
 Keycloak realm without deleting anything.
