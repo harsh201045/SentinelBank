@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!-- Spring Boot parent: manages versions of all Spring Boot dependencies and plugins -->
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>4.2.1</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.sentinelbank</groupId>
+    <artifactId>sentinelbank-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+
+    <name>SentinelBank</name>
+    <description>Security governance and insider threat detection platform for banks</description>
+
+    <!-- Every microservice is a module. New services get added here. -->
+    <modules>
+        <module>security-common</module>
+        <module>event-common</module>
+        <module>web-common</module>
+        <module>messaging-common</module>
+        <module>keycloak-common</module>
+        <module>observability-common</module>
+        <module>discovery-server</module>
+        <module>api-gateway</module>
+        <module>core-banking-service</module>
+        <module>audit-service</module>
+        <module>threat-detection-service</module>
+        <module>access-governance-service</module>
+        <module>ai-service</module>
+        <module>compliance-service</module>
+        <module>alert-service</module>
+    </modules>
+
+    <properties>
+        <java.version>21</java.version>
+        <!-- Spring Cloud 2026.0.x is the release train built for Spring Boot 4.2.x -->
+        <spring-cloud.version>2026.0.1</spring-cloud.version>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>com.sentinelbank</groupId>
+                <artifactId>security-common</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.sentinelbank</groupId>
+                <artifactId>event-common</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.sentinelbank</groupId>
+                <artifactId>web-common</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.sentinelbank</groupId>
+                <artifactId>messaging-common</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.sentinelbank</groupId>
+                <artifactId>keycloak-common</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.sentinelbank</groupId>
+                <artifactId>observability-common</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.springframework.cloud</groupId>
+                <artifactId>spring-cloud-dependencies</artifactId>
+                <version>${spring-cloud.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+</project>

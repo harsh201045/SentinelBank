@@ -1,0 +1,29 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  - job_name: sentinelbank
+    metrics_path: /actuator/prometheus
+    authorization:
+      credentials_file: /run/secrets/metrics_token # METRICS_TOKEN from .env
+    static_configs:
+      - targets: ["host.docker.internal:8080"]
+        labels: { service: api-gateway }
+      - targets: ["host.docker.internal:8081"]
+        labels: { service: access-governance }
+      - targets: ["host.docker.internal:8082"]
+        labels: { service: core-banking }
+      - targets: ["host.docker.internal:8083"]
+        labels: { service: audit }
+      - targets: ["host.docker.internal:8084"]
+        labels: { service: threat-detection }
+      - targets: ["host.docker.internal:8085"]
+        labels: { service: compliance }
+      - targets: ["host.docker.internal:8086"]
+        labels: { service: alert }
+      - targets: ["host.docker.internal:8087"]
+        labels: { service: ai }

@@ -1,0 +1,4 @@
+# Keep shell scripts with Unix line endings so they run inside Linux containers
+mvnw text eol=lf
+*.sh text eol=lf
+*.cmd text eol=crlf

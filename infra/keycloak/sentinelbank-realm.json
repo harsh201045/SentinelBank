@@ -1,0 +1,240 @@
+{
+  "realm": "sentinelbank",
+  "displayName": "SentinelBank",
+  "enabled": true,
+  "sslRequired": "external",
+
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "editUsernameAllowed": false,
+
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 5,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 900,
+  "minimumQuickLoginWaitSeconds": 60,
+  "quickLoginCheckMilliSeconds": 1000,
+  "maxDeltaTimeSeconds": 43200,
+
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+
+  "passwordPolicy": "length(12) and upperCase(1) and lowerCase(1) and digits(1) and specialChars(1) and notUsername(undefined) and passwordHistory(5)",
+
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA1",
+  "otpPolicyDigits": 6,
+  "otpPolicyPeriod": 30,
+
+  "eventsEnabled": true,
+  "eventsExpiration": 2592000,
+  "adminEventsEnabled": true,
+  "adminEventsDetailsEnabled": true,
+
+  "roles": {
+    "realm": [
+      { "name": "EMPLOYEE",         "description": "Every bank employee. Can request access." },
+      { "name": "TELLER",           "description": "Views customer accounts, makes deposits and withdrawals" },
+      { "name": "LOAN_OFFICER",     "description": "Creates loan applications" },
+      { "name": "LOAN_APPROVER",    "description": "Approves loan applications. Never the same person as the LOAN_OFFICER who created them" },
+      { "name": "BRANCH_MANAGER",   "description": "Approves access requests and high-value transfers for their branch" },
+      { "name": "SECURITY_ANALYST", "description": "Investigates threats and alerts" },
+      { "name": "AUDITOR",          "description": "Read-only access to audit logs and compliance reports" },
+      { "name": "ADMIN",            "description": "Platform administrator" }
+    ]
+  },
+
+  "groups": [
+    { "name": "MUMBAI" },
+    { "name": "PUNE" }
+  ],
+
+  "clients": [
+    {
+      "clientId": "sentinel-web",
+      "name": "SentinelBank Web Portal",
+      "description": "Browser frontend. Uses Authorization Code + PKCE (the secure flow for browser apps).",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://localhost:3000/*"],
+      "webOrigins": ["http://localhost:3000"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:3000/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "sentinelbank-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "sentinelbank-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "branches",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "branches",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "sentinel-dev",
+      "name": "SentinelBank Dev Tools - DEV ONLY",
+      "description": "For Postman/curl testing only. Uses the password grant, which must never be enabled in production.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "protocolMappers": [
+        {
+          "name": "sentinelbank-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "sentinelbank-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "branches",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "branches",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "sentinel-governance",
+      "name": "Access Governance Service",
+      "description": "Service account: reads employees and adds or removes their roles after an approval. No human logs in with it.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_GOVERNANCE_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": true,
+      "defaultClientScopes": ["basic", "roles", "kc-admin-api"]
+    },
+    {
+      "clientId": "sentinel-compliance",
+      "name": "Compliance Service",
+      "description": "Service account: reads employees and their roles for the daily compliance check. It can't change anything.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_COMPLIANCE_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": true,
+      "defaultClientScopes": ["basic", "roles", "kc-admin-api"]
+    }
+  ],
+
+  "users": [
+    {
+      "username": "ravi.teller",
+      "firstName": "Ravi", "lastName": "Kumar",
+      "email": "ravi.teller@sentinelbank.local", "emailVerified": true,
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "Sentinel@Dev2026", "temporary": false }],
+      "realmRoles": ["EMPLOYEE", "TELLER"],
+      "groups": ["/MUMBAI"]
+    },
+    {
+      "username": "anita.loans",
+      "firstName": "Anita", "lastName": "Desai",
+      "email": "anita.loans@sentinelbank.local", "emailVerified": true,
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "Sentinel@Dev2026", "temporary": false }],
+      "realmRoles": ["EMPLOYEE", "LOAN_OFFICER"],
+      "groups": ["/PUNE"]
+    },
+    {
+      "username": "priya.manager",
+      "firstName": "Priya", "lastName": "Shah",
+      "email": "priya.manager@sentinelbank.local", "emailVerified": true,
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "Sentinel@Dev2026", "temporary": false }],
+      "realmRoles": ["EMPLOYEE", "BRANCH_MANAGER"],
+      "groups": ["/MUMBAI"]
+    },
+    {
+      "username": "sam.analyst",
+      "firstName": "Sam", "lastName": "Fernandes",
+      "email": "sam.analyst@sentinelbank.local", "emailVerified": true,
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "Sentinel@Dev2026", "temporary": false }],
+      "realmRoles": ["EMPLOYEE", "SECURITY_ANALYST"]
+    },
+    {
+      "username": "neha.auditor",
+      "firstName": "Neha", "lastName": "Iyer",
+      "email": "neha.auditor@sentinelbank.local", "emailVerified": true,
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "Sentinel@Dev2026", "temporary": false }],
+      "realmRoles": ["EMPLOYEE", "AUDITOR"]
+    },
+    {
+      "username": "arjun.admin",
+      "firstName": "Arjun", "lastName": "Mehta",
+      "email": "arjun.admin@sentinelbank.local", "emailVerified": true,
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "Sentinel@Dev2026", "temporary": false }],
+      "realmRoles": ["EMPLOYEE", "ADMIN"]
+    },
+    {
+      "username": "service-account-sentinel-governance",
+      "enabled": true,
+      "serviceAccountClientId": "sentinel-governance",
+      "clientRoles": { "realm-management": ["view-users", "manage-users", "view-realm"] }
+    },
+    {
+      "username": "service-account-sentinel-compliance",
+      "enabled": true,
+      "serviceAccountClientId": "sentinel-compliance",
+      "clientRoles": { "realm-management": ["view-users", "view-realm"] }
+    }
+  ]
+}

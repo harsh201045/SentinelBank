@@ -1,0 +1,76 @@
+server:
+  port: 8086
+
+spring:
+  application:
+    name: alert-service
+
+  # Local dev: read secrets from the project's .env file (see api-gateway for details)
+  config:
+    import:
+      - classpath:observability.yml
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+
+  mail:
+    # Mailpit from docker-compose.yml: it catches every email, and nothing leaves your laptop
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp.starttls.enable: true # used if the server offers it
+      # Without these, a mail server that doesn't answer would block the channel forever
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      # Every channel has its own group (see AlertChannel).
+      # First start: also send the alerts Kafka still has (7 days by default). Better one too many than one too few
+      auto-offset-reset: earliest
+      # An event is marked as read only after it is sent (never on a timer)
+      enable-auto-commit: false
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        # Give up quickly when Kafka is down: what can't be recorded is refused
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Zero trust: this service validates the token AGAIN, even though the gateway already did
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/sentinelbank}
+          jwk-set-uri: ${KEYCLOAK_JWKS_URI:http://localhost:8180/realms/sentinelbank/protocol/openid-connect/certs}
+          audiences: sentinelbank-api
+
+sentinelbank:
+  alerts:
+    email:
+      from: ${ALERT_EMAIL_FROM:alerts@sentinelbank.local}
+      to: ${ALERT_EMAIL_TO:security-team@sentinelbank.local}
+    slack:
+      # Empty: no Slack messages. The address is a secret: whoever knows it can post to the channel
+      webhook-url: ${SLACK_WEBHOOK_URL:}
+    live:
+      # Browsers may only connect from the web portal
+      allowed-origins: ${LIVE_ALERT_ORIGINS:http://localhost:3000}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+  instance:
+    prefer-ip-address: true
+
+logging:
+  pattern:
+    # Every log line carries the request's correlation ID and the employee
+    level: "%5p [cid=%X{correlationId:-none} user=%X{user:-anonymous}]"

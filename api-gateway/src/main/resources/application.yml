@@ -1,0 +1,105 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+
+  # Local dev convenience: read secrets (e.g. REDIS_PASSWORD) from the project's .env file,
+  # whether you start from the project root or from IntelliJ (module folder).
+  # In real deployments these come from environment variables or Vault instead.
+  config:
+    import:
+      - classpath:observability.yml
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      # No default on purpose: if the password is missing, startup fails loudly
+      password: ${REDIS_PASSWORD}
+      timeout: 2s
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        max.block.ms: 5000
+
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Tokens must be issued by OUR Keycloak realm...
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/sentinelbank}
+          # ...signed by a key published here (fetched lazily, so the gateway can start before Keycloak)...
+          jwk-set-uri: ${KEYCLOAK_JWKS_URI:http://localhost:8180/realms/sentinelbank/protocol/openid-connect/certs}
+          # ...and meant for OUR API. A token issued for some other app is rejected.
+          audiences: sentinelbank-api
+
+  cloud:
+    gateway:
+      server:
+        webflux:
+          websocket:
+            # Live alerts: browsers may only connect from the web portal. The alert service checks this again
+            allowed-origins: ${LIVE_ALERT_ORIGINS:http://localhost:3000}
+          # Applied to every route below
+          default-filters:
+            # Token bucket per user, stored in Redis:
+            # 10 requests/second on average, short bursts of up to 20 allowed.
+            # Over the limit -> HTTP 429 Too Many Requests.
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 10
+                redis-rate-limiter.burstCapacity: 20
+                redis-rate-limiter.requestedTokens: 1
+                key-resolver: "#{@userKeyResolver}"
+
+          # "lb://name" means: ask Eureka where "name" is running, then load-balance.
+          routes:
+            - id: access-governance
+              uri: lb://access-governance-service
+              predicates:
+                - Path=/api/access/**
+            - id: core-banking
+              uri: lb://core-banking-service
+              predicates:
+                - Path=/api/banking/**
+            - id: audit
+              uri: lb://audit-service
+              predicates:
+                - Path=/api/audit/**
+            - id: threat-detection
+              uri: lb://threat-detection-service
+              predicates:
+                - Path=/api/threats/**
+            - id: compliance
+              uri: lb://compliance-service
+              predicates:
+                - Path=/api/compliance/**
+            # Also carries the WebSocket for live alerts
+            - id: alerts
+              uri: lb://alert-service
+              predicates:
+                - Path=/api/alerts/**
+            - id: ai
+              uri: lb://ai-service
+              predicates:
+                - Path=/api/ai/**
+
+sentinelbank:
+  events:
+    # Send requests the gateway rejected (403, 429) to Kafka
+    enabled: true
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+  instance:
+    prefer-ip-address: true

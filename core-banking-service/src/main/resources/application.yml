@@ -1,0 +1,82 @@
+server:
+  port: 8082
+
+spring:
+  application:
+    name: core-banking-service
+
+  # Local dev: read secrets from the project's .env file (see api-gateway for details)
+  config:
+    import:
+      - classpath:observability.yml
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5433}/banking_db
+    username: ${POSTGRES_USER}
+    password: ${POSTGRES_PASSWORD}
+
+  jpa:
+    # Flyway owns the schema. Hibernate only checks that entities match it.
+    hibernate:
+      ddl-auto: validate
+    # Don't keep DB connections open while rendering responses (classic performance trap)
+    open-in-view: false
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      # Kafka confirms only after the event is safely stored; internal retries never create duplicates or reorder
+      acks: all
+      properties:
+        enable.idempotence: true
+        # Give up quickly when Kafka is down: the event stays in the outbox and is tried again
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+
+  data:
+    web:
+      pageable:
+        # Nobody can pull thousands of customers in one request (limits bulk data scraping)
+        max-page-size: 50
+        default-page-size: 20
+
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Zero trust: this service validates the token AGAIN, even though the gateway already did
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/sentinelbank}
+          jwk-set-uri: ${KEYCLOAK_JWKS_URI:http://localhost:8180/realms/sentinelbank/protocol/openid-connect/certs}
+          audiences: sentinelbank-api
+
+sentinelbank:
+  pii:
+    # Base64-encoded 256-bit keys. No defaults: the service refuses to start without them.
+    encryption-key: ${BANKING_PII_ENCRYPTION_KEY}
+    hmac-key: ${BANKING_PII_HMAC_KEY}
+  transfers:
+    # Transfers above this amount (INR) need a second person to approve (maker-checker)
+    approval-threshold: 200000
+  outbox:
+    publisher:
+      enabled: true
+      # How often waiting activity events are sent to Kafka
+      interval: 500ms
+  seed:
+    # Create demo customers and accounts on first start
+    enabled: ${BANKING_SEED_ENABLED:true}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+  instance:
+    prefer-ip-address: true
+
+logging:
+  pattern:
+    # Every log line carries the request's correlation ID and the employee
+    level: "%5p [cid=%X{correlationId:-none} user=%X{user:-anonymous}]"

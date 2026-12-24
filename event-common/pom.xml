@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.sentinelbank</groupId>
+        <artifactId>sentinelbank-parent</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>event-common</artifactId>
+    <name>Event Common</name>
+    <description>Shared library: the Kafka event contract between the services that publish events and those that read them</description>
+
+    <!-- Plain Java records and constants: no Kafka or Spring dependency, so any service can use it -->
+</project>

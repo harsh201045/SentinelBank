@@ -1,0 +1,73 @@
+server:
+  port: 8087
+
+spring:
+  application:
+    name: ai-service
+
+  # Local dev: read secrets from the project's .env file (see api-gateway for details)
+  config:
+    import:
+      - classpath:observability.yml
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+
+  elasticsearch:
+    uris: ${ELASTICSEARCH_URL:http://localhost:9200}
+    username: elastic
+    password: ${ELASTIC_PASSWORD}
+    socket-timeout: 10s
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: ai-service
+      # First start: read everything already in the topic, not just new events
+      auto-offset-reset: earliest
+      # An event is marked as read only after it is stored (never on a timer)
+      enable-auto-commit: false
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        # Give up quickly when Kafka is down: a question that can't be recorded is refused
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Zero trust: this service validates the token AGAIN, even though the gateway already did
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/sentinelbank}
+          jwk-set-uri: ${KEYCLOAK_JWKS_URI:http://localhost:8180/realms/sentinelbank/protocol/openid-connect/certs}
+          audiences: sentinelbank-api
+
+sentinelbank:
+  ai:
+    # Groq by default. Any provider with an OpenAI-style API works, e.g. Google Gemini:
+    # AI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai  plus AI_MODEL and AI_API_KEY
+    api-key: ${AI_API_KEY:${GROQ_API_KEY:}}
+    base-url: ${AI_BASE_URL:https://api.groq.com/openai/v1}
+    # Must support strict JSON schemas
+    model: ${AI_MODEL:openai/gpt-oss-120b}
+    reasoning-effort: medium
+    # Groq's free plan allows 8,000 tokens per minute, questions included
+    max-tokens: 3000
+    timeout: 60s
+    # Per person. Groq's free plan allows 10 requests per minute for everyone together, and a question takes two
+    questions-per-minute: 4
+    threat-service-url: http://threat-detection-service
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+  instance:
+    prefer-ip-address: true
+
+logging:
+  pattern:
+    # Every log line carries the request's correlation ID and the employee
+    level: "%5p [cid=%X{correlationId:-none} user=%X{user:-anonymous}]"

@@ -1,0 +1,41 @@
+# Problems of the platform itself. They show up at http://localhost:9090/alerts and on the Grafana dashboard.
+# To be notified about them, connect a Prometheus Alertmanager. It must not depend on our own Alert Service.
+groups:
+  - name: sentinelbank
+    rules:
+      - alert: ServiceDown
+        expr: up{job="sentinelbank"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.service }} doesn't answer"
+
+      - alert: EventsNotReachingKafka
+        expr: sentinelbank_outbox_waiting > 0 and min_over_time(sentinelbank_outbox_waiting[5m]) > 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.service }} can't send its events. Audit and threat detection don't see them"
+
+      - alert: AlertsNotDelivered
+        expr: increase(sentinelbank_alerts_total{result="failed"}[5m]) > 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "The {{ $labels.channel }} channel fails. The security team isn't notified there"
+
+      - alert: ComplianceCheckMissing
+        expr: time() - sentinelbank_compliance_last_check_seconds > 26 * 3600
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "No compliance check for more than 26 hours"
+
+      - alert: ManyServerErrors
+        expr: >
+          sum by (service) (rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+          / sum by (service) (rate(http_server_requests_seconds_count[5m])) > 0.05
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "More than 5% of the requests to {{ $labels.service }} fail"

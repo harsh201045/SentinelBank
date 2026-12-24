@@ -1,0 +1,68 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: access-governance-service
+
+  # Local dev: read secrets from the project's .env file (see api-gateway for details)
+  config:
+    import:
+      - classpath:observability.yml
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5433}/access_db
+    username: ${POSTGRES_USER}
+    password: ${POSTGRES_PASSWORD}
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        # Give up quickly when Kafka is down: the event stays in the outbox and is tried again
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Zero trust: this service validates the token AGAIN, even though the gateway already did
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/sentinelbank}
+          jwk-set-uri: ${KEYCLOAK_JWKS_URI:http://localhost:8180/realms/sentinelbank/protocol/openid-connect/certs}
+          audiences: sentinelbank-api
+
+sentinelbank:
+  keycloak:
+    # The service logs in as its own client, which can only read users and change their roles
+    base-url: ${KEYCLOAK_URL:http://localhost:8180}
+    realm: sentinelbank
+    client-id: sentinel-governance
+    client-secret: ${KEYCLOAK_GOVERNANCE_SECRET}
+  governance:
+    # Approved role changes that Keycloak hasn't taken yet (it was down) are tried again this often
+    role-change-interval: 10s
+    # Every morning: start this quarter's access review if it doesn't exist yet
+    review-cron: "0 0 6 * * *"
+    review-days: 14
+  outbox:
+    publisher:
+      enabled: true
+      interval: 500ms
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+  instance:
+    prefer-ip-address: true
+
+logging:
+  pattern:
+    # Every log line carries the request's correlation ID and the employee
+    level: "%5p [cid=%X{correlationId:-none} user=%X{user:-anonymous}]"

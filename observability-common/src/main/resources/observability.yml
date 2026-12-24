@@ -1,0 +1,41 @@
+# Imported by every service (spring.config.import)
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # Don't expose anything else, e.g. the gateway's "gateway" endpoint can change routes at runtime
+        include: health,info,prometheus
+  endpoint:
+    health:
+      # Outsiders only see UP/DOWN, never which internal component failed
+      show-details: never
+  metrics:
+    distribution:
+      percentiles-histogram:
+        # Lets Grafana show "95% of requests are faster than..."
+        http.server.requests: true
+  observations:
+    enable:
+      # Without these two, a trace every half second from the outbox, and ten extra steps in every request
+      tasks.scheduled: false
+      spring.security: false
+  tracing:
+    sampling:
+      # Every request. In production, a few percent are enough
+      probability: ${TRACING_SAMPLING:1.0}
+    export:
+      zipkin:
+        endpoint: ${ZIPKIN_URL:http://localhost:9411/api/v2/spans}
+
+spring:
+  kafka:
+    template:
+      observation-enabled: true
+    listener:
+      observation-enabled: true
+
+sentinelbank:
+  metrics:
+    # Prometheus must send this. Empty: nobody can read the metrics
+    token: ${METRICS_TOKEN:}
