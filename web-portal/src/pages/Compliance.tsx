@@ -1,74 +1,76 @@
+import { Download, ScanSearch, ShieldCheck } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { post, send, useAction, useGet, useSend, withParams } from '../api';
 import { hasAny, useSession } from '../auth';
-import { time, today, words } from '../format';
+import { count, many, time, today, words } from '../format';
+import { RULES, withRoleNames } from '../plain';
 import type { CheckRun, Violation } from '../types';
-import { Fault, Field, Loaded, Page, Panel, Stamp, Table } from '../ui';
+import { Choice, Empty, Fault, Field, Loaded, Message, More, Page, Panel, Person, Stamp, Table } from '../ui';
+
+const STATUS = [['OPEN', 'To fix'], ['RESOLVED', 'Fixed'], ['', 'All']] as const;
 
 export function CompliancePage() {
   const admin = hasAny(useSession(), ['ADMIN']);
-  const [status, setStatus] = useState('OPEN');
+  const [status, setStatus] = useState<'OPEN' | 'RESOLVED' | ''>('OPEN');
   const violations = useGet<Violation[]>(withParams('/compliance/violations', { status, size: 100 }));
   const checks = useGet<CheckRun[]>('/compliance/checks');
   const check = useSend(() => post<CheckRun>('/compliance/checks'));
   const last = checks.data?.[0];
 
   return (
-    <Page title="Compliance" intro="Every morning at 7:00, the roles in Keycloak are compared with the bank's rules."
+    <Page title="Compliance" intro="Does everybody only have the access that the bank's rules allow?"
       actions={admin && <button className="primary" disabled={check.isPending} onClick={() => check.mutate()}>
-        {check.isPending ? 'Checking…' : 'Check now'}</button>}>
+        <ScanSearch aria-hidden />{check.isPending ? 'Checking…' : 'Check now'}</button>}
+      guide={[
+        'Every morning at 7:00, the system compares the roles of all employees with the rules.',
+        'Each broken rule below says what is wrong, why it matters and how to fix it.',
+        'After you fixed something, it disappears with the next check. An administrator can also press "Check now".',
+      ]}>
       <Fault error={check.error} />
-      <Panel title="Violations" note={last ? `Last check ${time(last.finishedAt)}: ${last.employeesChecked} employees.`
-        : checks.data ? 'No check has run yet.' : undefined}>
-        <div className="inline">
-          <Field label="Show">
-            {props => (
-              <select {...props} value={status} onChange={event => setStatus(event.target.value)}>
-                <option value="OPEN">Open</option><option value="RESOLVED">Resolved</option><option value="">All</option>
-              </select>
-            )}
-          </Field>
-        </div>
-        <Loaded query={violations} empty={{ when: list => list.length === 0, text: 'No violations here.' }}>
+      <Loaded query={checks}>
+        {() => last === undefined ? <Message><p>No check has run yet. The first one runs at 7:00{admin && ', or press "Check now"'}.</p></Message>
+          : last.openViolations === 0 ? <Message tone="good"><p><strong>All rules are met.</strong> {many(last.employeesChecked, 'employee')} checked, {time(last.finishedAt)}.</p></Message>
+          : <Message tone="warn"><p><strong>{many(last.openViolations, 'broken rule')} to fix.</strong> {many(last.employeesChecked, 'employee')} checked, {time(last.finishedAt)}.</p></Message>}
+      </Loaded>
+      <Panel title="Broken rules" actions={<Choice label="Which broken rules" value={status} options={STATUS} onChange={setStatus} />}>
+        <Loaded query={violations} empty={{ when: list => list.length === 0, show: status === 'OPEN'
+          ? last ? <Empty icon={ShieldCheck} title="Nothing to fix" /> : <Empty title="Not checked yet">Broken rules appear here after the first check.</Empty>
+          : <Empty title="Nothing here" /> }}>
           {list => (
-            <Table label="Violations" head={['Severity', 'Employee', 'Rule', 'What is wrong', 'Found', 'Resolved']}>
-              {list.map(violation => (
-                <tr key={violation.id}>
-                  <td><Stamp of={violation.severity} /></td>
-                  <td>{violation.employee}</td>
-                  <td>{words(violation.rule)}</td>
-                  <td>{violation.description}</td>
-                  <td>{time(violation.foundAt)}</td>
-                  <td>{time(violation.resolvedAt)}</td>
-                </tr>
-              ))}
-            </Table>
+            <ul className="cards">
+              {list.map(violation => {
+                const rule = RULES[violation.rule];
+                return (
+                  <li key={violation.id}>
+                    <div className="card-head"><strong>{rule?.name ?? words(violation.rule)}</strong>{violation.resolvedAt ? <Stamp of="APPROVED">Fixed</Stamp> : <Stamp of={violation.severity} />}</div>
+                    <Person name={violation.employee}>Found {time(violation.foundAt)}{violation.resolvedAt && `, fixed ${time(violation.resolvedAt)}`}</Person>
+                    <p>{withRoleNames(violation.description)}</p>
+                    {rule && !violation.resolvedAt && <dl className="why"><div><dt>Why it matters</dt><dd>{rule.why}</dd></div><div><dt>How to fix it</dt><dd>{rule.fix}</dd></div></dl>}
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </Loaded>
       </Panel>
       <Report />
-      <Panel title="Recent checks">
-        <Loaded query={checks} empty={{ when: list => list.length === 0, text: 'No check has run yet.' }}>
-          {list => (
-            <Table label="Recent checks" head={['Finished', 'Started by', <span className="num">Employees</span>, <span className="num">New</span>, <span className="num">Resolved</span>, <span className="num">Still open</span>]}>
-              {list.slice(0, 10).map(run => (
-                <tr key={run.id}>
-                  <td>{time(run.finishedAt)}</td><td>{run.startedBy}</td><td className="num">{run.employeesChecked}</td>
-                  <td className="num">{run.newViolations}</td><td className="num">{run.resolved}</td><td className="num">{run.openViolations}</td>
-                </tr>
-              ))}
-            </Table>
-          )}
-        </Loaded>
-      </Panel>
+      {checks.data && checks.data.length > 0 && (
+        <Panel>
+          <More title="Earlier checks">
+            <Table label="Earlier checks" head={['Finished', 'Started by', ...['Employees', 'New', 'Fixed', 'Still open'].map(name => ({ name, number: true }))]}
+              rows={checks.data.slice(0, 10).map(run => ({ key: run.id, cells: [time(run.finishedAt), run.startedBy.startsWith('system') ? 'Automatic' : run.startedBy,
+                count(run.employeesChecked), count(run.newViolations), count(run.resolved), count(run.openViolations)] }))} />
+          </More>
+        </Panel>
+      )}
     </Page>
   );
 }
 
-interface Download { hash: string; genuine: boolean }
+interface Downloaded { hash: string; genuine: boolean }
 
 /** Downloads the PDF and checks that it arrived exactly as the server made it. */
-async function download({ from, to }: { from: string; to: string }): Promise<Download> {
+async function download({ from, to }: { from: string; to: string }): Promise<Downloaded> {
   const response = await send(withParams('/compliance/report', { from, to }));
   const pdf = await response.arrayBuffer();
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', pdf));
@@ -84,9 +86,21 @@ async function download({ from, to }: { from: string; to: string }): Promise<Dow
   return { hash, genuine };
 }
 
+const date = (year: number, month: number, dayOfMonth: number) => new Date(Date.UTC(year, month, dayOfMonth)).toISOString().slice(0, 10);
+
+/** The periods people usually need, so nobody has to fill in dates. */
+export function period(kind: 'THIS' | 'LAST' | 'YEAR', now = today()) {
+  const [year, month] = now.split('-').map(Number);
+  return kind === 'THIS' ? { from: date(year, month - 1, 1), to: now }
+    : kind === 'LAST' ? { from: date(year, month - 2, 1), to: date(year, month - 1, 0) }
+    : { from: date(year, 0, 1), to: now };
+}
+
+const KINDS = [['THIS', 'This month'], ['LAST', 'Last month'], ['YEAR', 'This year'], ['OTHER', 'Choose dates']] as const;
+
 function Report() {
-  const [from, setFrom] = useState(() => today().slice(0, 8) + '01');
-  const [to, setTo] = useState(today);
+  const [kind, setKind] = useState<(typeof KINDS)[number][0]>('THIS');
+  const [{ from, to }, setDates] = useState(() => period('THIS'));
   const report = useAction(download);
 
   function submit(event: FormEvent) {
@@ -95,16 +109,22 @@ function Report() {
   }
 
   return (
-    <Panel title="Report for the auditors" note="A PDF with all violations and role changes of the period.">
-      <form className="inline" onSubmit={submit}>
-        <Field label="From">{props => <input {...props} type="date" required max={to} value={from} onChange={e => setFrom(e.target.value)} />}</Field>
-        <Field label="Until">{props => <input {...props} type="date" required min={from} max={today()} value={to} onChange={e => setTo(e.target.value)} />}</Field>
-        <button disabled={report.isPending}>{report.isPending ? 'Creating…' : 'Download PDF'}</button>
+    <Panel title="Report for the auditors" note="A PDF with all broken rules and role changes of a period.">
+      <form className="form wide" onSubmit={submit}>
+        <Choice label="Period" value={kind} options={KINDS} onChange={next => { setKind(next); if (next !== 'OTHER') setDates(period(next)); }} />
+        {kind === 'OTHER' && (
+          <div className="inline">
+            <Field label="From">{props => <input {...props} type="date" required max={to} value={from} onChange={e => setDates({ from: e.target.value, to })} />}</Field>
+            <Field label="Until">{props => <input {...props} type="date" required min={from} max={today()} value={to} onChange={e => setDates({ from, to: e.target.value })} />}</Field>
+          </div>
+        )}
+        <button disabled={report.isPending}><Download aria-hidden />{report.isPending ? 'Creating…' : 'Download PDF'}</button>
       </form>
       <Fault error={report.error} />
       {report.data && (report.data.genuine
-        ? <p className="small" role="status">Downloaded. Its fingerprint is also in the audit log, so changes can be proven:<br /><code>{report.data.hash}</code></p>
-        : <p className="fault" role="alert">The file was damaged on the way and was not saved. Download it again.</p>)}
+        ? <Message tone="good" role="status"><p><strong>The report is in your downloads.</strong></p>
+            <p className="small">Its fingerprint is also in the activity log, so nobody can change the file unnoticed: <code>{report.data.hash}</code></p></Message>
+        : <Message tone="bad" role="alert"><p>The file was damaged on the way and was not saved. Download it again.</p></Message>)}
     </Panel>
   );
 }

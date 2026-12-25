@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
 import { App } from './App';
 import { login } from './auth';
+import { restoreTheme } from './theme';
 
 /**
  * Nothing is loaded without the employee asking for it. Every look at a customer or at the audit log is
@@ -16,6 +17,7 @@ const queries = new QueryClient({
   defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false } },
 });
 
+restoreTheme();
 const root = createRoot(document.getElementById('root')!);
 
 login().then(

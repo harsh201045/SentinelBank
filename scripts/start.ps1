@@ -117,7 +117,9 @@ $portal = Join-Path $root "web-portal"
 if (Test-Url "http://localhost:3000") {
     Write-Host "   already runs"
 } else {
-    if (-not (Test-Path "$portal\node_modules")) {
+    # npm writes this file last, so an older one means that packages were added since then
+    $installed = Get-Item "$portal\node_modules\.package-lock.json" -Force -ErrorAction SilentlyContinue
+    if (-not $installed -or $installed.LastWriteTime -lt (Get-Item "$portal\package-lock.json").LastWriteTime) {
         Push-Location $portal; npm.cmd ci; Pop-Location
         if ($LASTEXITCODE -ne 0) { Stop-Script "npm could not install the packages." }
     }

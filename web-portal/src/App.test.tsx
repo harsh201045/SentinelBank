@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -55,12 +55,61 @@ function open(path: string, username: string, ...roles: Role[]) {
 const menu = () => within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('link').map(link => link.textContent);
 const customers = { body: { content: [{ customerNumber: 'C1001', fullName: 'Asha Rao', branch: 'MUMBAI', vip: true, pan: 'XXXXX1234X' }], page: 0, size: 20, totalElements: 1 } };
 
-test('a teller starts at the customers, sees only their own pages and gets no live alerts', async () => {
-  replies['GET /api/banking/customers'] = customers;
+test('a teller sees only their own pages and gets no live alerts', async () => {
   open('/', 'ravi.teller', 'TELLER');
-  expect(await screen.findByRole('link', { name: 'Asha Rao' })).toBeTruthy();
-  expect(menu()).toEqual(['Customers', 'Transfers', 'My access']);
+  expect(await screen.findByText('Nothing is waiting for you.')).toBeTruthy();
+  expect(menu()).toEqual(['Home', 'Customers', 'Transfers', 'My access']);
   expect(sockets).toHaveLength(0);
+});
+
+test('looking at the start page is never recorded', async () => {
+  for (const role of ['TELLER', 'LOAN_OFFICER', 'BRANCH_MANAGER', 'SECURITY_ANALYST', 'AUDITOR', 'ADMIN'] as const) {
+    open('/', 'someone', role);
+    await waitFor(() => expect(screen.queryByText(/Looking for work/)).toBeNull());
+    cleanup();
+  }
+  expect(sent.length).toBeGreaterThan(5);
+  // These four write to the activity log on every call, and customers also raise the risk score
+  expect(sent.filter(({ path }) => /^\/api\/(banking\/(customers|accounts)|audit|ai)/.test(path))).toEqual([]);
+});
+
+test('the start page counts what waits for a decision, without the own transfers', async () => {
+  const transfer = { fromAccount: 'SB10010001', toAccount: 'SB20010001', note: null, createdAt: '2026-12-24T10:00:00Z' };
+  replies['GET /api/banking/transfers/pending'] = { body: [
+    { ...transfer, reference: 'TRF-1', amount: 300000, initiatedBy: 'priya.manager' }, { ...transfer, reference: 'TRF-2', amount: 250000, initiatedBy: 'ravi.teller' }] };
+  replies['GET /api/access/reviews'] = { status: 500, body: { status: 500, error: 'Internal Server Error' } };
+  open('/', 'priya.manager', 'BRANCH_MANAGER');
+  expect(await screen.findByText('1 thing is waiting for you.')).toBeTruthy();
+  expect(screen.getByText('1 large transfer to approve')).toBeTruthy();
+  expect(screen.getByText(/₹2,50,000.00 in total/)).toBeTruthy();
+  expect(screen.getByText(/Access reviews can't be reached/)).toBeTruthy();
+});
+
+test('the quick search finds pages by what people want to do, with the keyboard', async () => {
+  replies['GET /api/banking/customers/C1001'] = { status: 404, body: { error: 'not_found', message: 'Customer not found' } };
+  open('/help', 'ravi.teller', 'TELLER');
+  await userEvent.keyboard('{Control>}k{/Control}');
+  const input = screen.getByRole('combobox', { name: 'What do you want to do?' });
+  await userEvent.type(input, 'incident');
+  expect(screen.queryAllByRole('option')).toHaveLength(0); // not part of this role
+  await userEvent.clear(input);
+  await userEvent.type(input, 'payment{Enter}');
+  expect(screen.getByRole('heading', { name: 'Transfers' })).toBeTruthy();
+
+  await userEvent.keyboard('{Control>}k{/Control}');
+  await userEvent.type(screen.getByRole('combobox', { name: 'What do you want to do?' }), 'c1001{Enter}');
+  expect(await screen.findByText('Customer not found')).toBeTruthy();
+});
+
+test('finding a customer by name asks the server nothing', async () => {
+  replies['GET /api/banking/customers'] = { body: { ...customers.body, totalElements: 2, content: [...customers.body.content,
+    { customerNumber: 'C1002', fullName: 'Meera Nair', branch: 'MUMBAI', vip: false, pan: 'XXXXX1235X' }] } };
+  open('/customers', 'ravi.teller', 'TELLER');
+  await screen.findByRole('link', { name: 'Asha Rao' });
+  await userEvent.type(screen.getByLabelText('Find by name or number'), 'meera');
+  expect(screen.queryByRole('link', { name: 'Asha Rao' })).toBeNull();
+  expect(screen.getByRole('link', { name: 'Meera Nair' })).toBeTruthy();
+  expect(sent).toHaveLength(1);
 });
 
 test('an address outside the own role shows an explanation and asks the server nothing', () => {
@@ -112,13 +161,16 @@ test('a transfer sent again after a lost connection keeps its key, a refused one
   await userEvent.type(screen.getByLabelText('From account'), 'sb10010001');
   await userEvent.type(screen.getByLabelText('To account'), 'SB20010001');
   await userEvent.type(screen.getByLabelText('Amount in rupees'), '300000');
-  const button = screen.getByRole('button', { name: 'Transfer money' });
+  await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  expect(sent).toHaveLength(0); // nothing moves before the check
+  expect(screen.getByText('3 lakh rupees')).toBeTruthy();
+  const button = screen.getByRole('button', { name: 'Send for approval' });
   await userEvent.click(button);
   await screen.findByText(/No connection/);
   await userEvent.click(button);
   await screen.findByText('Not enough money');
   await userEvent.click(button);
-  await screen.findByText(/when a branch manager approves/);
+  await screen.findByText(/The money moves when a branch manager approves/);
 
   const keys = sent.map(({ init }) => (init.headers as Record<string, string>)['Idempotency-Key']);
   expect(keys[1]).toBe(keys[0]);
@@ -126,13 +178,17 @@ test('a transfer sent again after a lost connection keeps its key, a refused one
   expect(JSON.parse(sent[2].init.body as string)).toEqual({ fromAccount: 'SB10010001', toAccount: 'SB20010001', amount: 300000 });
 });
 
-test('a manager cannot approve their own transfer', async () => {
+test('a manager cannot approve their own transfer, and confirms the others', async () => {
   const transfer = { fromAccount: 'SB10010001', toAccount: 'SB20010001', amount: 300000, note: null, createdAt: '2026-12-24T10:00:00Z' };
   replies['GET /api/banking/transfers/pending'] = { body: [
     { ...transfer, reference: 'TRF-1', initiatedBy: 'priya.manager' }, { ...transfer, reference: 'TRF-2', initiatedBy: 'ravi.teller' }] };
   open('/transfers', 'priya.manager', 'BRANCH_MANAGER');
-  expect(await screen.findByText('Yours: someone else decides')).toBeTruthy();
-  expect(screen.getAllByRole('button', { name: 'Approve' })).toHaveLength(1);
+  expect(await screen.findByText('This is yours, so someone else has to decide.')).toBeTruthy();
+  await userEvent.click(screen.getByRole('button', { name: 'Approve' })); // fails if there are two
+  expect(sent.some(({ init }) => init.method === 'POST')).toBe(false);
+  await userEvent.click(screen.getByRole('button', { name: 'Approve and send' }));
+  expect(await screen.findByText('₹3,00,000.00 approved and sent')).toBeTruthy();
+  expect(sent.filter(({ init }) => init.method === 'POST').map(({ path }) => path)).toEqual(['/api/banking/transfers/TRF-2/approve']);
 });
 
 test('unmasked data needs a reason', async () => {
@@ -140,14 +196,14 @@ test('unmasked data needs a reason', async () => {
   replies['GET /api/banking/customers/C1001'] = { body: { ...person, aadhaar: 'XXXX-XXXX-5634', accounts: [] } };
   replies['POST /api/banking/customers/C1001/pii-access'] = { body: { ...person, aadhaar: '1234-1234-5634' } };
   open('/customers/C1001', 'priya.manager', 'BRANCH_MANAGER');
-  await userEvent.click(await screen.findByRole('button', { name: 'Show unmasked data' }));
-  const confirm = screen.getByRole('button', { name: 'Show data' }) as HTMLButtonElement;
+  await userEvent.click(await screen.findByRole('button', { name: 'Show full details' }));
+  const confirm = screen.getByRole('button', { name: 'Show details' }) as HTMLButtonElement;
   await userEvent.type(screen.getByLabelText('Reason'), 'too short');
   expect(confirm.disabled).toBe(true);
   await userEvent.type(screen.getByLabelText('Reason'), ', now longer');
   await userEvent.click(confirm);
   expect(await screen.findByText('1234-1234-5634')).toBeTruthy();
-  await userEvent.click(screen.getByRole('button', { name: 'Hide personal data' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Hide details' }));
   expect(screen.queryByText('1234-1234-5634')).toBeNull();
 });
 
@@ -192,6 +248,56 @@ test('AI text is shown as text, never as HTML', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
   expect(await screen.findByText('<img src=x alt="injected">')).toBeTruthy();
   expect(screen.queryByAltText('injected')).toBeNull();
+});
+
+test('the activity log is searched with plain words, and a filter can be removed', async () => {
+  replies['GET /api/audit/logs'] = { body: { content: [], page: 0, size: 25, totalElements: 0 } };
+  open('/audit', 'sam.analyst', 'SECURITY_ANALYST');
+  await userEvent.type(await screen.findByLabelText('Employee'), ' Ravi.Teller ');
+  await userEvent.selectOptions(screen.getByLabelText('What happened'), 'Opened a customer');
+  await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+  await waitFor(() => expect(sent.at(-1)!.path).toContain('actor=ravi.teller&action=VIEW_CUSTOMER'));
+  await userEvent.click(screen.getByRole('button', { name: 'Remove filter Employee: ravi.teller' }));
+  await waitFor(() => expect(sent.at(-1)!.path).toMatch(/\?action=VIEW_CUSTOMER&page=0/));
+});
+
+test('a role that conflicts with an own role shows a warning, and the server decides', async () => {
+  replies['GET /api/access/roles'] = { body: ['TELLER', 'LOAN_APPROVER', 'AUDITOR'] };
+  replies['POST /api/access/requests'] = { status: 409, body: { error: 'separation_of_duties', message: 'These roles conflict' } };
+  open('/access', 'anita.loans', 'LOAN_OFFICER');
+  await userEvent.click(await screen.findByRole('radio', { name: /^Teller/ }));
+  expect(screen.queryByText(/can't be combined/)).toBeNull();
+  await userEvent.click(screen.getByRole('radio', { name: /^Loan approver/ }));
+  expect(screen.getByText(/can't be combined with your role Loan officer/)).toBeTruthy();
+  await userEvent.type(screen.getByLabelText('Why do you need it?'), 'I also want to approve');
+  await userEvent.click(screen.getByRole('button', { name: 'Send request' }));
+  expect(await screen.findByText('These roles conflict')).toBeTruthy();
+});
+
+test('a decision about an incident explains itself and needs a reason', async () => {
+  const incident = { id: 7, employee: 'ravi.teller', status: 'OPEN', severity: 'CRITICAL', peakScore: 95, openedAt: '2026-12-24T10:00:00Z' };
+  replies['GET /api/threats/incidents/7'] = { body: { incident, employeeBlocked: true, signals: [] } };
+  open('/incidents/7', 'sam.analyst', 'SECURITY_ANALYST');
+  await userEvent.click(await screen.findByRole('button', { name: 'Confirm threat' }));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByText(/the employee is blocked until someone unblocks them/)).toBeTruthy();
+  await userEvent.type(dialog.getByLabelText('Reason'), 'No explanation given');
+  await userEvent.click(dialog.getByRole('button', { name: 'Confirm threat' }));
+  await waitFor(() => expect(sent.some(({ init }) => init.method === 'POST')).toBe(true));
+  expect(JSON.parse(sent.find(({ init }) => init.method === 'POST')!.init.body as string)).toEqual({ verdict: 'CONFIRMED_THREAT', note: 'No explanation given' });
+});
+
+test('compliance does not say that all is well before anything was checked', async () => {
+  open('/compliance', 'neha.auditor', 'AUDITOR');
+  expect(await screen.findByText('Not checked yet')).toBeTruthy();
+  expect(screen.queryByText('Nothing to fix')).toBeNull();
+});
+
+test('a log entry names what it was done to, but repeats nothing', () => {
+  const entry = (sequence: number, resourceId: string | null) =>
+    ({ sequence, resourceId, hash: 'h' + sequence, previousHash: 'x', actor: 'ravi.teller', action: 'VIEW_CUSTOMER', outcome: 'SUCCESS', occurredAt: '2026-12-24T10:00:00Z' }) as AuditEntry;
+  const { container } = render(<Chain entries={[entry(5, 'C1001'), entry(4, '12'), entry(3, 'ravi.teller'), entry(2, '*'), entry(1, null)]} />);
+  expect([...container.querySelectorAll('.what code')].map(code => code.textContent)).toEqual(['C1001', '#12']);
 });
 
 test('the chain is only drawn where the hashes fit', () => {

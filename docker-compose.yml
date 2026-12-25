@@ -147,6 +147,7 @@ services:
       - "8180:8080"
     volumes:
       - ./infra/keycloak:/opt/keycloak/data/import:ro
+      - ./infra/keycloak-theme:/opt/keycloak/themes/sentinelbank:ro   # how the sign-in pages look
     depends_on:
       postgres:
         condition: service_healthy

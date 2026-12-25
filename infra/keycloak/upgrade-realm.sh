@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Adds what later phases need to a realm that ALREADY exists: the LOAN_APPROVER role and the service
-# accounts of Access Governance and Compliance. (A new realm gets them from sentinelbank-realm.json.)
+# Adds what later phases need to a realm that ALREADY exists: the LOAN_APPROVER role, the service
+# accounts of Access Governance and Compliance, and the look of the sign-in pages. (A new realm gets them from sentinelbank-realm.json.)
 # Safe to run more than once.
 #
 # Run from the project root, with Keycloak running:  bash infra/keycloak/upgrade-realm.sh
@@ -23,6 +23,8 @@ kc() { /opt/keycloak/bin/kcadm.sh "$@" --config /tmp/kcadm.config; }
 trap 'rm -f /tmp/kcadm.config' EXIT
 kc config credentials --server http://localhost:8080 --realm master \
   --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD"
+
+kc update realms/sentinelbank -s loginTheme=sentinelbank   # the look of the sign-in pages
 
 kc get roles/LOAN_APPROVER -r sentinelbank > /dev/null 2>&1 || \
   kc create roles -r sentinelbank -s name=LOAN_APPROVER \

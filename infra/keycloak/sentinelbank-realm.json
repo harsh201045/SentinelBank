@@ -1,6 +1,7 @@
 {
   "realm": "sentinelbank",
   "displayName": "SentinelBank",
+  "loginTheme": "sentinelbank",
   "enabled": true,
   "sslRequired": "external",
 

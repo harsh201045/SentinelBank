@@ -173,11 +173,23 @@ Sign in at http://localhost:3000 with one of the test users. Everyone sees only 
 
 | Page | Who | What |
 |---|---|---|
+| Home | Everyone | What is waiting for a decision, and what one can do. New employees see their first three steps |
 | Security desk, Incidents, Live alerts | Analyst, admin | Risk scores, evidence, blocking, decisions. New alerts pop up on every page |
-| Audit log, Ask the log | Auditor, analyst, admin | Search the hash chain, or ask the AI. Auditors and admins can check it for tampering |
-| Compliance | Auditor, admin | Violations and the PDF report |
-| Customers, Transfers | Teller, manager (customers: loan officer too) | Masked data, transfers, approvals |
-| My access, Approvals, Access reviews | Everyone / manager, admin / plus auditor | Request, approve and review roles |
+| Activity log, Ask the log | Auditor, analyst, admin | Search the audit log, or ask the AI. Auditors and admins can check it for tampering |
+| Compliance | Auditor, admin | Broken rules, why they matter, how to fix them, and the PDF report |
+| Customers, Transfers | Teller, manager (customers: loan officer too) | Masked data, transfers in three steps, approvals, tracking a transfer |
+| My access, Role requests, Access reviews | Everyone / manager, admin / plus auditor | Request, approve and review roles |
+| Help | Everyone | What the words mean, and what is recorded about me |
+
+It is made for people who don't know the system:
+- **Ctrl+K** opens a search for tasks ("send money", "report"). It also opens a customer by number, or an employee's risk by username.
+- **"How does this work?"** on every page explains it in three steps.
+- **Plain words instead of codes.** All of them are in `web-portal/src/plain.ts`. New actions, rules and roles should be added there.
+- **Light and dark.** It follows the computer until somebody chooses. It also works on a phone.
+
+The sign-in pages belong to Keycloak. Their look and texts are in `infra/keycloak-theme`. Changes there show after reloading the page.
+If your Keycloak realm is older than this theme, run `bash infra/keycloak/upgrade-realm.sh` once.
+
 
 `npm test` runs the tests. `npm run build` and `npm run preview` show the finished version with its security headers.
 Other addresses: `VITE_KEYCLOAK_URL` and `GATEWAY_URL`. The port must stay 3000, because Keycloak only accepts that address.
@@ -340,6 +352,8 @@ Only pages from `http://localhost:3000` may connect (`LIVE_ALERT_ORIGINS`). For 
 ## Security Decisions So Far
 
 **Identity (Keycloak)**
+- **The sign-in page doesn't say who exists.** A wrong name, a wrong password and a locked account get the same answer.
+- **Only the look is ours.** The theme replaces the frame and the texts. The forms come from Keycloak, so its security updates keep working.
 - **Short-lived tokens.** Access tokens expire after 5 minutes, which limits the damage if one leaks.
 - **Brute-force protection.** Accounts lock temporarily after 5 failed logins, and the error message stays the same, so attackers can't tell.
 - **Strong password policy.** 12+ characters, mixed case, digit, symbol, not the username, and the last 5 can't be reused.
@@ -363,6 +377,8 @@ Only pages from `http://localhost:3000` may connect (`LIVE_ALERT_ORIGINS`). For 
 - **The roles only decide what is shown.** The gateway and the services enforce them.
 - **One address for everything.** The portal passes `/api` on to the gateway, so the gateway needs no CORS exceptions.
 - **Nothing reloads by itself.** Every look at a customer is recorded and counts for the risk score, so background requests would make honest employees look suspicious.
+- **The start page is never recorded.** It doesn't ask for customers or the audit log, so nobody gets a risk score for looking at it.
+- **Nothing moves by accident.** Transfers and approvals show the accounts and the amount in words before the last click.
 - **A double click moves money once.** After a lost connection, a transfer is sent again with the same idempotency key.
 - **Unmasked data hides itself** after one minute.
 - **AI answers are shown as plain text** and are marked as written by AI.
